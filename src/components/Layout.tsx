@@ -19,6 +19,7 @@ export function Header({ title, back, actions }: { title: string; back?: string;
 
 const NAV: { path: string; label: string; icon: IconName }[] = [
   { path: '/zlecenia', label: 'Zlecenia', icon: 'briefcase' },
+  { path: '/kalendarz', label: 'Kalendarz', icon: 'calendar' },
   { path: '/klienci', label: 'Klienci', icon: 'users' },
   { path: '/statystyki', label: 'Statystyki', icon: 'chart' },
   { path: '/ustawienia', label: 'Ustawienia', icon: 'settings' },
@@ -35,11 +36,11 @@ export function BottomNav({ path }: { path: string }) {
               <a
                 href={'#' + n.path}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-semibold ${
+                className={`flex min-h-16 flex-col items-center justify-center gap-0.5 text-[0.7rem] font-semibold ${
                   active ? 'text-brand-700' : 'text-slate-700'
                 }`}
               >
-                <span className={`rounded-full px-4 py-1 ${active ? 'bg-brand-100' : ''}`}>
+                <span className={`rounded-full px-3 py-1 ${active ? 'bg-brand-100' : ''}`}>
                   <Icon name={n.icon} />
                 </span>
                 {n.label}

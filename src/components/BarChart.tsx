@@ -19,15 +19,15 @@ export function BarChart({ days }: { days: DayStat[] }) {
   return (
     <figure>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Wykres przychodów i kosztów w kolejnych dniach">
-        <line x1={pad.left} x2={W - pad.right} y1={y(0)} y2={y(0)} stroke="#94a3b8" />
+        <line x1={pad.left} x2={W - pad.right} y1={y(0)} y2={y(0)} stroke="var(--color-slate-500)" />
         {days.map((d, i) => {
           const x = pad.left + i * slot + (slot - barW * 2) / 2;
           return (
             <g key={d.day}>
-              <rect x={x} y={y(d.revenue)} width={barW} height={y(0) - y(d.revenue)} fill="#15803d" rx={1.5} />
-              <rect x={x + barW} y={y(d.costs)} width={barW} height={y(0) - y(d.costs)} fill="#b91c1c" rx={1.5} />
+              <rect x={x} y={y(d.revenue)} width={barW} height={y(0) - y(d.revenue)} fill="var(--color-green-700)" rx={1.5} />
+              <rect x={x + barW} y={y(d.costs)} width={barW} height={y(0) - y(d.costs)} fill="var(--color-red-700)" rx={1.5} />
               {(i % labelEvery === 0 || i === days.length - 1) && (
-                <text x={pad.left + i * slot + slot / 2} y={H - 8} fontSize="10" textAnchor="middle" fill="#334155">
+                <text x={pad.left + i * slot + slot / 2} y={H - 8} fontSize="10" textAnchor="middle" fill="var(--color-slate-700)">
                   {formatShortDay(d.day)}
                 </text>
               )}

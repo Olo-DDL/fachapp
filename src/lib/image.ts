@@ -44,3 +44,20 @@ export async function compressImage(file: Blob): Promise<{ blob: Blob; thumb: Bl
     bitmap.close();
   }
 }
+
+/** Logo do dokumentów: PNG (zachowuje przezroczystość), dłuższy bok do 400 px. */
+export async function prepareLogo(file: Blob): Promise<Blob> {
+  const bitmap = await loadBitmap(file);
+  try {
+    const { width, height } = fitSize(bitmap.width, bitmap.height, 400);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Brak obsługi canvas');
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    return await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Nie udało się zapisać logo'))), 'image/png'));
+  } finally {
+    bitmap.close();
+  }
+}

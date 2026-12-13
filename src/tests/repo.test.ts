@@ -95,7 +95,71 @@ describe('kopia zapasowa', () => {
         version: 1,
         data: { clients: [], jobs: [{ id: 'x', title: 't', status: 'zly', price: null, createdAt: 1 }], timeEntries: [], expenses: [], photos: [], settings: null },
       }),
-    ).toThrow(/zleceń|jobs/);
+    ).toThrow(/zlecenia/);
     expect(() => validateBackup({ format: 'fachapp-backup', version: 99, data: {} })).toThrow(/nowszej/);
+  });
+});
+
+describe('Etap 2: dokumenty i kopia v2', () => {
+  const docInput = (kind: 'wycena' | 'faktura' | 'rachunek', issueDate: number) => ({
+    jobId: 'j',
+    kind,
+    issueDate,
+    saleDate: issueDate,
+    dueDate: null,
+    items: [{ name: 'Usługa', qty: 1, unit: 'usł.', unitPrice: 10000, vat: 23 as const }],
+    notes: '',
+    buyer: { name: 'Jan', address: '', nip: '', phone: '', email: '' },
+    paymentMethod: 'przelew' as const,
+    paymentStatus: 'nieoplacona' as const,
+    paidAmount: 0,
+    quoteStatus: 'robocza' as const,
+    withVat: kind !== 'rachunek',
+  });
+  const dec = new Date(2026, 11, 5).getTime();
+  const jan = new Date(2027, 0, 3).getTime();
+
+  it('numeracja faktur: kolejne numery, wspólna seria z rachunkami, reset co miesiąc', async () => {
+    const a = await repo.createDoc(docInput('faktura', dec));
+    const b = await repo.createDoc(docInput('rachunek', dec));
+    const c = await repo.createDoc(docInput('faktura', jan));
+    const q = await repo.createDoc(docInput('wycena', dec));
+    expect([a.number, b.number, c.number]).toEqual(['FV/1/12/2026', 'FV/2/12/2026', 'FV/1/01/2027']);
+    expect(q.number).toBe('WYC/1/2026');
+  });
+
+  it('usunąć można tylko ostatnią fakturę; zlecenia z fakturą nie da się usunąć', async () => {
+    const jobId = await repo.saveJob(baseJob);
+    const a = await repo.createDoc({ ...docInput('faktura', dec), jobId });
+    const b = await repo.createDoc({ ...docInput('faktura', dec), jobId });
+    await expect(repo.deleteDoc(a.id)).rejects.toThrow(/ostatnią/);
+    await expect(repo.deleteJob(jobId)).rejects.toThrow(/fakturę/);
+    await repo.deleteDoc(b.id);
+    const c = await repo.createDoc({ ...docInput('faktura', dec), jobId });
+    expect(c.number).toBe('FV/2/12/2026'); // brak luki
+  });
+
+  it('kopia v2 obejmuje cennik, dokumenty, protokoły, notatki i logo', async () => {
+    const jobId = await repo.saveJob(baseJob);
+    await repo.savePriceItem({ name: 'Montaż gniazdka', unit: 'szt.', price: 6000, vat: 8 });
+    await repo.createDoc({ ...docInput('wycena', dec), jobId });
+    const png = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+    await repo.saveProtocol({ jobId, date: dec, works: 'x', remarks: '', noObjections: true, signerName: 'Jan', signature: png });
+    await repo.addVoiceNote(jobId, new Blob([new Uint8Array([1, 2])], { type: 'audio/webm' }), 2000);
+    await repo.saveSettings({ logo: png });
+    const file = JSON.parse(JSON.stringify(await exportBackup()));
+    repo._setDb(new FachDB('test-import2-' + n++));
+    await importBackup(file);
+    const db = repo.getDb();
+    expect(await db.priceItems.count()).toBe(1);
+    expect(await db.docs.count()).toBe(1);
+    expect((await db.protocols.toArray())[0].signature.size).toBe(4);
+    expect((await db.voiceNotes.toArray())[0].blob.type).toBe('audio/webm');
+    expect((await repo.getSettings()).logo?.size).toBe(4);
+  });
+
+  it('wczytuje kopię z wersji 1 (bez nowych sekcji)', async () => {
+    const v1 = { format: 'fachapp-backup', version: 1, data: { settings: null, clients: [], jobs: [], timeEntries: [], expenses: [], photos: [] } };
+    await expect(importBackup(v1)).resolves.toMatchObject({ jobs: 0, docs: 0 });
   });
 });

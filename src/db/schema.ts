@@ -1,6 +1,6 @@
 /** Baza IndexedDB (Dexie). Wersjonowanie schematu – przy zmianach dodaj kolejne db.version(n). */
 import Dexie, { type EntityTable } from 'dexie';
-import type { Client, Expense, Job, Photo, Settings, TimeEntry } from './types';
+import type { Client, Doc, Expense, Job, JobTemplate, Photo, PriceItem, Protocol, Settings, TimeEntry, VoiceNote } from './types';
 
 export class FachDB extends Dexie {
   clients!: EntityTable<Client, 'id'>;
@@ -9,6 +9,11 @@ export class FachDB extends Dexie {
   expenses!: EntityTable<Expense, 'id'>;
   photos!: EntityTable<Photo, 'id'>;
   settings!: EntityTable<Settings, 'id'>;
+  priceItems!: EntityTable<PriceItem, 'id'>;
+  templates!: EntityTable<JobTemplate, 'id'>;
+  docs!: EntityTable<Doc, 'id'>;
+  protocols!: EntityTable<Protocol, 'id'>;
+  voiceNotes!: EntityTable<VoiceNote, 'id'>;
 
   constructor(name = 'fachapp') {
     super(name);
@@ -19,6 +24,14 @@ export class FachDB extends Dexie {
       expenses: 'id, jobId, date',
       photos: 'id, jobId, type, createdAt',
       settings: 'id',
+    });
+    // v2 (Etap 2): cennik, szablony, dokumenty, protokoły, notatki głosowe. Istniejące dane zostają.
+    this.version(2).stores({
+      priceItems: 'id, name',
+      templates: 'id, name',
+      docs: 'id, jobId, kind, [kind+period], issueDate, paymentStatus',
+      protocols: 'id, jobId',
+      voiceNotes: 'id, jobId',
     });
   }
 }

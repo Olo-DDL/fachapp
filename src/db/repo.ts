@@ -6,15 +6,22 @@ import { db as defaultDb, type FachDB } from './schema';
 import {
   DEFAULT_SETTINGS,
   type Client,
+  type Doc,
+  type DocKind,
   type Expense,
   type Job,
   type JobStatus,
+  type JobTemplate,
   type Photo,
+  type PriceItem,
+  type Protocol,
   type Settings,
   type TimeEntry,
+  type VoiceNote,
 } from './types';
 import { newId } from '../lib/id';
 import { applyStatus } from '../lib/status';
+import { canDeleteSalesDoc, formatDocNumber, nextSeq, periodKey } from '../lib/numbering';
 
 let db: FachDB = defaultDb;
 /** Tylko do testów: podmiana instancji bazy. */
@@ -113,34 +120,58 @@ export interface JobSnapshot {
   entries: TimeEntry[];
   expenses: Expense[];
   photos: Photo[];
+  docs: Doc[];
+  protocols: Protocol[];
+  voiceNotes: VoiceNote[];
 }
 
-/** Usuwa zlecenie wraz z czasem pracy, kosztami i zdjęciami. Zwraca kopię do cofnięcia. */
+export class BlockedError extends Error {
+  name = 'BlockedError';
+}
+
+const JOB_CHILD_TABLES = () => [db.jobs, db.timeEntries, db.expenses, db.photos, db.docs, db.protocols, db.voiceNotes];
+
+/**
+ * Usuwa zlecenie wraz z czasem pracy, kosztami, zdjęciami, wycenami, protokołami i notatkami.
+ * Zlecenia z wystawioną fakturą / rachunkiem nie można usunąć (dokumenty księgowe muszą zostać).
+ */
 export async function deleteJob(id: string): Promise<JobSnapshot | null> {
-  return db.transaction('rw', [db.jobs, db.timeEntries, db.expenses, db.photos], async () => {
+  return db.transaction('rw', JOB_CHILD_TABLES(), async () => {
     const job = await db.jobs.get(id);
     if (!job) return null;
-    const [entries, expenses, photos] = await Promise.all([
+    const docs = await db.docs.where('jobId').equals(id).toArray();
+    if (docs.some((d) => d.kind !== 'wycena')) {
+      throw new BlockedError('To zlecenie ma wystawioną fakturę lub rachunek, więc nie można go usunąć. Możesz zmienić jego status na „Anulowane”.');
+    }
+    const [entries, expenses, photos, protocols, voiceNotes] = await Promise.all([
       db.timeEntries.where('jobId').equals(id).toArray(),
       db.expenses.where('jobId').equals(id).toArray(),
       db.photos.where('jobId').equals(id).toArray(),
+      db.protocols.where('jobId').equals(id).toArray(),
+      db.voiceNotes.where('jobId').equals(id).toArray(),
     ]);
     await Promise.all([
       db.timeEntries.where('jobId').equals(id).delete(),
       db.expenses.where('jobId').equals(id).delete(),
       db.photos.where('jobId').equals(id).delete(),
+      db.docs.where('jobId').equals(id).delete(),
+      db.protocols.where('jobId').equals(id).delete(),
+      db.voiceNotes.where('jobId').equals(id).delete(),
       db.jobs.delete(id),
     ]);
-    return { job, entries, expenses, photos };
+    return { job, entries, expenses, photos, docs, protocols, voiceNotes };
   });
 }
 
 export async function restoreJob(snap: JobSnapshot): Promise<void> {
-  await db.transaction('rw', [db.jobs, db.timeEntries, db.expenses, db.photos], async () => {
+  await db.transaction('rw', JOB_CHILD_TABLES(), async () => {
     await db.jobs.put(snap.job);
     await db.timeEntries.bulkPut(snap.entries);
     await db.expenses.bulkPut(snap.expenses);
     await db.photos.bulkPut(snap.photos);
+    await db.docs.bulkPut(snap.docs);
+    await db.protocols.bulkPut(snap.protocols);
+    await db.voiceNotes.bulkPut(snap.voiceNotes);
   });
 }
 
@@ -239,18 +270,158 @@ export async function restorePhoto(p: Photo): Promise<void> {
   await db.photos.put(p);
 }
 
+// ---------- Cennik i szablony ----------
+
+export async function savePriceItem(input: Omit<PriceItem, 'id' | 'createdAt'>, id?: string): Promise<string> {
+  if (id) {
+    await db.priceItems.update(id, input);
+    return id;
+  }
+  const item: PriceItem = { ...input, id: newId(), createdAt: Date.now() };
+  await db.priceItems.add(item);
+  return item.id;
+}
+
+export async function deletePriceItem(id: string): Promise<PriceItem | undefined> {
+  const it = await db.priceItems.get(id);
+  await db.priceItems.delete(id);
+  return it;
+}
+
+export async function restorePriceItem(it: PriceItem): Promise<void> {
+  await db.priceItems.put(it);
+}
+
+export async function saveTemplate(input: Omit<JobTemplate, 'id' | 'createdAt'>, id?: string): Promise<string> {
+  if (id) {
+    await db.templates.update(id, input);
+    return id;
+  }
+  const t: JobTemplate = { ...input, id: newId(), createdAt: Date.now() };
+  await db.templates.add(t);
+  return t.id;
+}
+
+export async function deleteTemplate(id: string): Promise<JobTemplate | undefined> {
+  const t = await db.templates.get(id);
+  await db.templates.delete(id);
+  return t;
+}
+
+export async function restoreTemplate(t: JobTemplate): Promise<void> {
+  await db.templates.put(t);
+}
+
+// ---------- Dokumenty: wyceny, faktury, rachunki ----------
+
+/** Seria numeracji: faktury i rachunki wspólna („sprzedaż”), wyceny osobno. */
+function seriesKinds(kind: DocKind): DocKind[] {
+  return kind === 'wycena' ? ['wycena'] : ['faktura', 'rachunek'];
+}
+
+export type DocInput = Omit<Doc, 'id' | 'number' | 'seq' | 'period' | 'createdAt' | 'updatedAt'>;
+
+/** Tworzy dokument i nadaje mu kolejny numer (w jednej transakcji – bez duplikatów). */
+export async function createDoc(input: DocInput): Promise<Doc> {
+  const settings = await getSettings();
+  return db.transaction('rw', db.docs, async () => {
+    const reset = input.kind === 'wycena' ? 'rok' : settings.numberReset;
+    const period = periodKey(input.issueDate, reset);
+    const existing = await db.docs
+      .where('kind')
+      .anyOf(seriesKinds(input.kind))
+      .filter((d) => d.period === period)
+      .toArray();
+    const seq = nextSeq(existing.map((d) => d.seq));
+    const format = input.kind === 'wycena' ? settings.quoteNumberFormat : settings.numberFormat;
+    const now = Date.now();
+    const doc: Doc = { ...input, id: newId(), seq, period, number: formatDocNumber(format, seq, input.issueDate), createdAt: now, updatedAt: now };
+    await db.docs.add(doc);
+    return doc;
+  });
+}
+
+/** Aktualizuje treść dokumentu (numer, okres i rodzaj pozostają bez zmian). */
+export async function updateDoc(id: string, patch: Partial<Omit<Doc, 'id' | 'number' | 'seq' | 'period' | 'kind' | 'createdAt'>>): Promise<void> {
+  await db.docs.update(id, { ...patch, updatedAt: Date.now() });
+}
+
+/** Sprawdza, czy dokument można usunąć: wyceny zawsze, faktury / rachunki tylko ostatnie w okresie. */
+export async function docDeletable(doc: Doc): Promise<boolean> {
+  if (doc.kind === 'wycena') return true;
+  const series = await db.docs.where('kind').anyOf(seriesKinds(doc.kind)).toArray();
+  return canDeleteSalesDoc(doc, series);
+}
+
+export async function deleteDoc(id: string): Promise<Doc | undefined> {
+  return db.transaction('rw', db.docs, async () => {
+    const d = await db.docs.get(id);
+    if (!d) return undefined;
+    if (!(await docDeletable(d))) {
+      throw new BlockedError('Można usunąć tylko ostatnią fakturę lub rachunek w danym okresie, żeby nie było luk w numeracji.');
+    }
+    await db.docs.delete(id);
+    return d;
+  });
+}
+
+export async function restoreDoc(d: Doc): Promise<void> {
+  await db.docs.put(d);
+}
+
+// ---------- Protokoły i notatki głosowe ----------
+
+export async function saveProtocol(input: Omit<Protocol, 'id' | 'createdAt'>): Promise<string> {
+  const p: Protocol = { ...input, id: newId(), createdAt: Date.now() };
+  await db.protocols.add(p);
+  return p.id;
+}
+
+export async function deleteProtocol(id: string): Promise<Protocol | undefined> {
+  const p = await db.protocols.get(id);
+  await db.protocols.delete(id);
+  return p;
+}
+
+export async function restoreProtocol(p: Protocol): Promise<void> {
+  await db.protocols.put(p);
+}
+
+export async function addVoiceNote(jobId: string, blob: Blob, durationMs: number): Promise<string> {
+  const v: VoiceNote = { id: newId(), jobId, blob, durationMs, createdAt: Date.now() };
+  await db.voiceNotes.add(v);
+  return v.id;
+}
+
+export async function deleteVoiceNote(id: string): Promise<VoiceNote | undefined> {
+  const v = await db.voiceNotes.get(id);
+  await db.voiceNotes.delete(id);
+  return v;
+}
+
+export async function restoreVoiceNote(v: VoiceNote): Promise<void> {
+  await db.voiceNotes.put(v);
+}
+
 // ---------- Wszystkie dane ----------
+
+export const ALL_TABLES = () => [
+  db.clients,
+  db.jobs,
+  db.timeEntries,
+  db.expenses,
+  db.photos,
+  db.settings,
+  db.priceItems,
+  db.templates,
+  db.docs,
+  db.protocols,
+  db.voiceNotes,
+];
 
 /** Usuwa wszystkie dane (RODO: prawo do usunięcia). */
 export async function wipeAll(): Promise<void> {
-  await db.transaction('rw', [db.clients, db.jobs, db.timeEntries, db.expenses, db.photos, db.settings], async () => {
-    await Promise.all([
-      db.clients.clear(),
-      db.jobs.clear(),
-      db.timeEntries.clear(),
-      db.expenses.clear(),
-      db.photos.clear(),
-      db.settings.clear(),
-    ]);
+  await db.transaction('rw', ALL_TABLES(), async () => {
+    await Promise.all(ALL_TABLES().map((t) => t.clear()));
   });
 }

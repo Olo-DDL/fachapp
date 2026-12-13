@@ -9,6 +9,10 @@ import { ConfirmDialog, Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toast';
 import { moneyToInput, parseMoney } from '../lib/money';
+import { isValidFormat } from '../lib/numbering';
+import { prepareLogo } from '../lib/image';
+import { useBlobUrl } from '../hooks/useBlobUrl';
+import { SelectField } from '../components/Field';
 import { humanError } from '../lib/errors';
 
 interface FormState {
@@ -21,6 +25,12 @@ interface FormState {
   hourlyRate: string;
   defaultVat: string;
   numberFormat: string;
+  vatPayer: boolean;
+  vatExemptionNote: string;
+  bankAccount: string;
+  paymentDays: string;
+  quoteNumberFormat: string;
+  numberReset: SettingsT['numberReset'];
 }
 
 function toForm(s: SettingsT): FormState {
@@ -34,7 +44,25 @@ function toForm(s: SettingsT): FormState {
     hourlyRate: moneyToInput(s.hourlyRate),
     defaultVat: String(s.defaultVat),
     numberFormat: s.numberFormat,
+    vatPayer: s.vatPayer,
+    vatExemptionNote: s.vatExemptionNote,
+    bankAccount: s.bankAccount,
+    paymentDays: String(s.paymentDays),
+    quoteNumberFormat: s.quoteNumberFormat,
+    numberReset: s.numberReset,
   };
+}
+
+function Toggle({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
+  return (
+    <label className="mb-4 flex min-h-12 cursor-pointer items-center gap-3">
+      <span className="flex-1">
+        <span className="block font-semibold">{label}</span>
+        {hint && <span className="block text-sm text-slate-700">{hint}</span>}
+      </span>
+      <input type="checkbox" role="switch" className="h-7 w-12 shrink-0 cursor-pointer accent-brand-700" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
 }
 
 export function Settings({ path }: { path: string }) {
@@ -46,9 +74,47 @@ export function Settings({ path }: { path: string }) {
   const [wipeText, setWipeText] = useState('');
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [usage, setUsage] = useState<string | null>(null);
+  const [appearance, setAppearance] = useState<Pick<SettingsT, 'theme' | 'highContrast' | 'reminders' | 'logo'> | null>(null);
+  const logoUrl = useBlobUrl(appearance?.logo);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = () => getSettings().then((s) => setForm(toForm(s))).catch((e) => toast.error(humanError(e)));
+  const load = () =>
+    getSettings()
+      .then((s) => {
+        setForm(toForm(s));
+        setAppearance({ theme: s.theme, highContrast: s.highContrast, reminders: s.reminders, logo: s.logo });
+      })
+      .catch((e) => toast.error(humanError(e)));
+
+  /** Wygląd, przypomnienia i logo zapisują się od razu (bez przycisku „Zapisz”). */
+  async function saveNow(patch: Partial<Pick<SettingsT, 'theme' | 'highContrast' | 'reminders' | 'logo'>>) {
+    const prev = appearance;
+    setAppearance((a) => (a ? { ...a, ...patch } : a)); // od razu na ekranie
+    try {
+      await saveSettings(patch);
+    } catch (e) {
+      setAppearance(prev);
+      toast.error(humanError(e));
+    }
+  }
+
+  async function toggleReminders(on: boolean) {
+    await saveNow({ reminders: on });
+    if (on && 'Notification' in window && Notification.permission === 'default') {
+      const p = await Notification.requestPermission().catch(() => 'denied');
+      toast.show(p === 'granted' ? 'Powiadomienia włączone.' : 'Bez zgody na powiadomienia przypomnienia będą tylko na liście zleceń.');
+    }
+  }
+
+  async function onLogo(file: File | undefined) {
+    if (!file) return;
+    try {
+      await saveNow({ logo: await prepareLogo(file) });
+      toast.show('Zapisano logo.');
+    } catch (e) {
+      toast.error(humanError(e, 'Nie udało się wczytać logo.'));
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -62,7 +128,7 @@ export function Settings({ path }: { path: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!form) {
+  if (!form || !appearance) {
     return (
       <>
         <Header title="Ustawienia" />
@@ -72,7 +138,7 @@ export function Settings({ path }: { path: string }) {
     );
   }
 
-  const set = (k: keyof FormState, v: string) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -82,7 +148,10 @@ export function Settings({ path }: { path: string }) {
     if (rate === null || rate < 0) errs.hourlyRate = 'Wpisz stawkę, np. 120 lub 99,50.';
     const vat = Number(form.defaultVat);
     if (!Number.isInteger(vat) || vat < 0 || vat > 100) errs.defaultVat = 'Wpisz liczbę całkowitą 0–100.';
-    if (!form.numberFormat.includes('{NR}')) errs.numberFormat = 'Format musi zawierać {NR}.';
+    if (!isValidFormat(form.numberFormat)) errs.numberFormat = 'Format musi zawierać {NR} lub {NR3}.';
+    if (!isValidFormat(form.quoteNumberFormat)) errs.quoteNumberFormat = 'Format musi zawierać {NR} lub {NR3}.';
+    const days = Number(form.paymentDays);
+    if (!Number.isInteger(days) || days < 0 || days > 365) errs.paymentDays = 'Podaj liczbę dni 0–365.';
     setErrors(errs);
     if (Object.keys(errs).length) {
       toast.error('Popraw zaznaczone pola.');
@@ -99,6 +168,12 @@ export function Settings({ path }: { path: string }) {
         hourlyRate: rate!,
         defaultVat: vat,
         numberFormat: form.numberFormat.trim(),
+        vatPayer: form.vatPayer,
+        vatExemptionNote: form.vatExemptionNote.trim(),
+        bankAccount: form.bankAccount.trim(),
+        paymentDays: days,
+        quoteNumberFormat: form.quoteNumberFormat.trim(),
+        numberReset: form.numberReset,
       });
       toast.show('Zapisano ustawienia.');
     } catch (err) {
@@ -193,14 +268,86 @@ export function Settings({ path }: { path: string }) {
           <TextField label="E-mail" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="email" />
           <TextField label="Adres" value={form.address} onChange={(e) => set('address', e.target.value)} autoComplete="street-address" />
 
+          <TextField label="Numer konta (na fakturach)" inputMode="numeric" value={form.bankAccount} onChange={(e) => set('bankAccount', e.target.value)} />
+          <div className="mb-4 flex items-center gap-3">
+            {logoUrl ? <img src={logoUrl} alt="Logo firmy" className="h-16 w-16 rounded-lg border-2 border-slate-200 bg-[#fff] object-contain" /> : <span className="flex h-16 w-16 items-center justify-center rounded-lg bg-slate-200 text-sm">brak logo</span>}
+            <label className="btn-secondary flex-1 cursor-pointer">
+              {appearance.logo ? 'Zmień logo' : 'Dodaj logo'}
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => onLogo(e.target.files?.[0])} />
+            </label>
+            {appearance.logo && (
+              <button type="button" className="btn-ghost min-w-12 px-2" aria-label="Usuń logo" onClick={() => saveNow({ logo: null })}>
+                <Icon name="trash" />
+              </button>
+            )}
+          </div>
+
           <h2 className="mt-2 mb-3 text-lg font-bold">Rozliczenia</h2>
           <TextField label="Stawka godzinowa netto (zł)" inputMode="decimal" value={form.hourlyRate} onChange={(e) => set('hourlyRate', e.target.value)} error={errors.hourlyRate} hint="Używana, gdy zlecenie nie ma ustalonej ceny." />
-          <TextField label="Domyślny VAT (%)" inputMode="numeric" value={form.defaultVat} onChange={(e) => set('defaultVat', e.target.value)} error={errors.defaultVat} hint="Wykorzystywany w wycenach i fakturach (Etap 2)." />
-          <TextField label="Format numeracji dokumentów" value={form.numberFormat} onChange={(e) => set('numberFormat', e.target.value)} error={errors.numberFormat} hint="{NR}, {MM}, {RRRR} – wykorzystywany od Etapu 2." />
+          <Toggle
+            label="Jestem płatnikiem VAT"
+            checked={form.vatPayer}
+            onChange={(v) => set('vatPayer', v)}
+            hint={form.vatPayer ? 'Wystawiasz faktury VAT, wyceny z kwotą brutto.' : 'Wystawiasz rachunki bez VAT.'}
+          />
+          {form.vatPayer ? (
+            <TextField label="Domyślny VAT (%)" inputMode="numeric" value={form.defaultVat} onChange={(e) => set('defaultVat', e.target.value)} error={errors.defaultVat} hint="Usługi remontowe w budynkach mieszkalnych: zwykle 8%." />
+          ) : (
+            <TextField label="Podstawa zwolnienia z VAT (na rachunku)" value={form.vatExemptionNote} onChange={(e) => set('vatExemptionNote', e.target.value)} />
+          )}
+          <TextField label="Termin płatności (dni)" inputMode="numeric" value={form.paymentDays} onChange={(e) => set('paymentDays', e.target.value)} error={errors.paymentDays} />
+          <TextField label="Numeracja faktur / rachunków" value={form.numberFormat} onChange={(e) => set('numberFormat', e.target.value)} error={errors.numberFormat} hint="{NR} lub {NR3} (001), {MM}, {RRRR}, {RR}" />
+          <SelectField
+            label="Numeracja zaczyna się od 1"
+            value={form.numberReset}
+            onChange={(v) => set('numberReset', v as SettingsT['numberReset'])}
+            options={[
+              { value: 'miesiac', label: 'co miesiąc' },
+              { value: 'rok', label: 'co rok' },
+            ]}
+          />
+          <TextField label="Numeracja wycen (od 1 co rok)" value={form.quoteNumberFormat} onChange={(e) => set('quoteNumberFormat', e.target.value)} error={errors.quoteNumberFormat} />
           <button type="submit" className="btn-primary w-full">
             Zapisz ustawienia
           </button>
         </form>
+
+        <section className="card mb-4" aria-labelledby="lists-h">
+          <h2 id="lists-h" className="mb-3 text-lg font-bold">
+            Cennik i szablony
+          </h2>
+          <div className="grid grid-cols-2 gap-3">
+            <a className="btn-secondary" href="#/cennik">
+              Cennik usług
+            </a>
+            <a className="btn-secondary" href="#/szablony">
+              Szablony zleceń
+            </a>
+          </div>
+        </section>
+
+        <section className="card mb-4" aria-labelledby="look-h">
+          <h2 id="look-h" className="mb-3 text-lg font-bold">
+            Wygląd i przypomnienia
+          </h2>
+          <SelectField
+            label="Motyw"
+            value={appearance.theme}
+            onChange={(v) => saveNow({ theme: v as SettingsT['theme'] })}
+            options={[
+              { value: 'system', label: 'Jak w telefonie' },
+              { value: 'jasny', label: 'Jasny' },
+              { value: 'ciemny', label: 'Ciemny' },
+            ]}
+          />
+          <Toggle label="Wysoki kontrast" hint="Czarno-biały, lepiej widoczny w słońcu." checked={appearance.highContrast} onChange={(v) => saveNow({ highContrast: v })} />
+          <Toggle
+            label="Przypomnienia o terminach"
+            hint="Baner „dziś / jutro” i powiadomienie godzinę przed terminem (gdy aplikacja działa). Pewne przypomnienia: „Dodaj do Kalendarza Google” w zleceniu."
+            checked={appearance.reminders}
+            onChange={toggleReminders}
+          />
+        </section>
 
         <section className="card mb-4" aria-labelledby="backup-h">
           <h2 id="backup-h" className="mb-2 text-lg font-bold">

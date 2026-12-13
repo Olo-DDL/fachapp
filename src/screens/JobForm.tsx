@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/schema';
-import { JOB_STATUSES, STATUS_LABELS, type Job, type JobStatus } from '../db/types';
+import { JOB_STATUSES, STATUS_LABELS, type DocItem, type Job, type JobStatus } from '../db/types';
 import { saveClient, saveJob } from '../db/repo';
 import { Header, Loading, NotFound, Page } from '../components/Layout';
 import { SelectField, TextArea, TextField } from '../components/Field';
@@ -12,6 +12,7 @@ import { useToast } from '../components/Toast';
 import { navigate } from '../hooks/useRoute';
 import { hasErrors, validateClient, validateJob, type Errors } from '../lib/validation';
 import { moneyToInput, parseDecimal, parseMoney } from '../lib/money';
+import { docTotals } from '../lib/vat';
 import { fromDateTimeLocal, toDateTimeLocal } from '../lib/time';
 import { humanError } from '../lib/errors';
 
@@ -26,6 +27,7 @@ interface FormState {
   scheduledAt: string;
   price: string;
   estimatedHours: string;
+  items: DocItem[];
 }
 
 const EMPTY: FormState = {
@@ -39,13 +41,17 @@ const EMPTY: FormState = {
   scheduledAt: '',
   price: '',
   estimatedHours: '',
+  items: [],
 };
 
-export function JobForm({ id, presetClientId }: { id?: string; presetClientId?: string | null }) {
+export function JobForm({ id, presetClientId, presetDate }: { id?: string; presetClientId?: string | null; presetDate?: number | null }) {
   const toast = useToast();
   const clients = useLiveQuery(() => db.clients.orderBy('name').toArray());
+  const templates = useLiveQuery(() => db.templates.orderBy('name').toArray());
   const existing = useLiveQuery(async (): Promise<Job | null> => (id ? ((await db.jobs.get(id)) ?? null) : null), [id]);
-  const [form, setForm] = useState<FormState | null>(id ? null : { ...EMPTY, clientId: presetClientId ?? '' });
+  const [form, setForm] = useState<FormState | null>(
+    id ? null : { ...EMPTY, clientId: presetClientId ?? '', scheduledAt: presetDate ? toDateTimeLocal(presetDate) : '' },
+  );
   const [errors, setErrors] = useState<Errors<string>>({});
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -65,6 +71,7 @@ export function JobForm({ id, presetClientId }: { id?: string; presetClientId?: 
         scheduledAt: existing.scheduledAt ? toDateTimeLocal(existing.scheduledAt) : '',
         price: moneyToInput(existing.price),
         estimatedHours: existing.estimatedHours?.toString().replace('.', ',') ?? '',
+        items: existing.items ?? [],
       });
     }
   }, [id, existing, form]);
@@ -146,6 +153,7 @@ export function JobForm({ id, presetClientId }: { id?: string; presetClientId?: 
           scheduledAt: fromDateTimeLocal(form.scheduledAt),
           price: parseMoney(form.price),
           estimatedHours: parseDecimal(form.estimatedHours),
+          items: form.items,
         },
         id,
       );
@@ -162,6 +170,42 @@ export function JobForm({ id, presetClientId }: { id?: string; presetClientId?: 
       <Header title={id ? 'Edytuj zlecenie' : 'Nowe zlecenie'} back={id ? `/zlecenia/${id}` : '/zlecenia'} />
       <Page>
         <form onSubmit={submit} noValidate className="card">
+          {!id && templates && templates.length > 0 && (
+            <div className="mb-4 rounded-xl bg-brand-100 p-3">
+              <label htmlFor="tpl" className="label">
+                Zacznij od szablonu
+              </label>
+              <select
+                id="tpl"
+                className="input"
+                defaultValue=""
+                onChange={(e) => {
+                  const t = templates.find((x) => x.id === e.target.value);
+                  if (!t) return;
+                  setForm((f) =>
+                    f
+                      ? {
+                          ...f,
+                          title: t.name,
+                          description: t.description,
+                          estimatedHours: t.estimatedHours?.toString().replace('.', ',') ?? '',
+                          price: t.items.length ? moneyToInput(docTotals(t.items).net) : f.price,
+                          items: t.items,
+                        }
+                      : f,
+                  );
+                  toast.show(`Wypełniono z szablonu „${t.name}”.`);
+                }}
+              >
+                <option value="">— wybierz szablon —</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <TextField label="Tytuł *" value={form.title} onChange={(e) => set('title', e.target.value)} error={errors.title} placeholder="np. Wymiana baterii w łazience" autoFocus={!id} maxLength={120} />
 
           <SelectField
