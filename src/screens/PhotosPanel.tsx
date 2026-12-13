@@ -37,15 +37,15 @@ function Viewer({ photos, index, onClose, onIndex, onDelete }: { photos: Photo[]
 
   if (!photo) return null;
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label="Podgląd zdjęcia">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#000] text-[#fff]" role="dialog" aria-modal="true" aria-label="Podgląd zdjęcia">
       <div className="flex items-center gap-2 p-2">
-        <button className="btn min-w-12 text-white active:bg-white/10" onClick={onClose} aria-label="Zamknij podgląd">
+        <button className="btn min-w-12 text-[#fff] active:bg-[#ffffff1a]" onClick={onClose} aria-label="Zamknij podgląd">
           <Icon name="close" className="h-7 w-7" />
         </button>
         <span className="flex-1 text-center">
           {PHOTO_TYPE_LABELS[photo.type]} · {index + 1}/{photos.length}
         </span>
-        <button className="btn min-w-12 text-white active:bg-white/10" onClick={() => onDelete(photo)} aria-label="Usuń zdjęcie">
+        <button className="btn min-w-12 text-[#fff] active:bg-[#ffffff1a]" onClick={() => onDelete(photo)} aria-label="Usuń zdjęcie">
           <Icon name="trash" className="h-7 w-7" />
         </button>
       </div>
@@ -63,10 +63,10 @@ function Viewer({ photos, index, onClose, onIndex, onDelete }: { photos: Photo[]
         {url && <img src={url} alt={`Zdjęcie ${PHOTO_TYPE_LABELS[photo.type]}`} className="max-h-full max-w-full object-contain" />}
       </div>
       <div className="flex gap-2 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-        <button className="btn flex-1 bg-white/15 text-white" disabled={index === 0} onClick={() => onIndex(index - 1)}>
+        <button className="btn flex-1 bg-[#ffffff26] text-[#fff]" disabled={index === 0} onClick={() => onIndex(index - 1)}>
           ‹ Poprzednie
         </button>
-        <button className="btn flex-1 bg-white/15 text-white" disabled={index === photos.length - 1} onClick={() => onIndex(index + 1)}>
+        <button className="btn flex-1 bg-[#ffffff26] text-[#fff]" disabled={index === photos.length - 1} onClick={() => onIndex(index + 1)}>
           Następne ›
         </button>
       </div>

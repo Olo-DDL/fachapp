@@ -43,7 +43,7 @@ body {
   @apply btn text-slate-800 active:bg-slate-200;
 }
 @utility input {
-  @apply min-h-12 w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 focus:border-brand-700 focus:outline-none;
+  @apply min-h-12 w-full min-w-0 rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 focus:border-brand-700 focus:outline-none;
 }
 @utility input-error {
   @apply border-red-700;
@@ -53,6 +53,82 @@ body {
 }
 @utility label {
   @apply mb-1 block text-sm font-semibold text-slate-800;
+}
+
+/*
+ * Motywy: zamiast dopisywać warianty dark: do każdego komponentu, podmieniamy zmienne kolorów Tailwinda.
+ * Zasada: "white" = powierzchnia (karty, pola), slate-100 = tło, slate-700..900 = tekst.
+ * Pary kolorów dobrane pod kontrast WCAG AA (tryb wysokiego kontrastu – AAA tam, gdzie się da).
+ */
+html.dark {
+  color-scheme: dark;
+  --color-white: #1e293b;
+  --color-slate-50: #273449;
+  --color-slate-100: #0b1220;
+  --color-slate-200: #334155;
+  --color-slate-300: #64748b;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #cbd5e1;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f8fafc;
+  --color-brand-100: #431407;
+  --color-brand-600: #fb923c;
+  --color-brand-700: #fb923c;
+  --color-brand-800: #fdba74;
+  --color-red-100: #450a0a;
+  --color-red-200: #7f1d1d;
+  --color-red-700: #f87171;
+  --color-red-800: #fca5a5;
+  --color-red-900: #fecaca;
+  --color-green-100: #052e16;
+  --color-green-700: #4ade80;
+  --color-green-800: #86efac;
+  --color-green-900: #bbf7d0;
+  --color-amber-100: #451a03;
+  --color-amber-300: #b45309;
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-sky-100: #082f49;
+  --color-sky-900: #bae6fd;
+  --color-violet-100: #2e1065;
+  --color-violet-900: #ddd6fe;
+}
+
+/* Wysoki kontrast (jasny): czysta biel i czerń, mocne obramowania. */
+html.hc {
+  --color-slate-100: #ffffff;
+  --color-slate-300: #000000;
+  --color-slate-500: #333333;
+  --color-slate-600: #000000;
+  --color-slate-700: #000000;
+  --color-slate-800: #000000;
+  --color-slate-900: #000000;
+  --color-brand-700: #7c2d12;
+  --color-brand-800: #431407;
+}
+html.hc .card {
+  border: 2px solid #000;
+}
+
+/* Wysoki kontrast (ciemny). */
+html.dark.hc {
+  --color-white: #000000;
+  --color-slate-50: #1a1a1a;
+  --color-slate-100: #000000;
+  --color-slate-200: #333333;
+  --color-slate-300: #ffffff;
+  --color-slate-500: #dddddd;
+  --color-slate-600: #ffffff;
+  --color-slate-700: #ffffff;
+  --color-slate-800: #ffffff;
+  --color-slate-900: #ffffff;
+  --color-brand-700: #fdba74;
+  --color-brand-800: #fed7aa;
+}
+html.dark.hc .card {
+  border-color: #fff;
 }
 
 @media (prefers-reduced-motion: reduce) {

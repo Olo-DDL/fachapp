@@ -11,7 +11,7 @@ export function TextField({ label, error, hint, className, ...rest }: BaseProps 
   const id = useId();
   const descId = id + '-desc';
   return (
-    <div className={className ?? 'mb-4'}>
+    <div className={`min-w-0 ${className ?? 'mb-4'}`}>
       <label htmlFor={id} className="label">
         {label}
       </label>

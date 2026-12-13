@@ -84,3 +84,16 @@ export function addDays(ts: number, n: number): number {
   d.setDate(d.getDate() + n);
   return d.getTime();
 }
+
+/** Znacznik czasu → wartość <input type="date"> (RRRR-MM-DD, czas lokalny). */
+export function toDateInput(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Wartość <input type="date"> → znacznik czasu (południe, żeby uniknąć problemów ze strefą). null dla pustej. */
+export function fromDateInput(v: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime();
+}

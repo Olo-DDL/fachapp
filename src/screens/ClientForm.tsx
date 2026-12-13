@@ -20,20 +20,21 @@ interface FormState {
   email: string;
   address: string;
   notes: string;
+  nip: string;
 }
 
 export function ClientForm({ id }: { id?: string }) {
   const toast = useToast();
   const existing = useLiveQuery(async (): Promise<Client | null> => (id ? ((await db.clients.get(id)) ?? null) : null), [id]);
   const jobs = useLiveQuery(async (): Promise<Job[]> => (id ? db.jobs.where('clientId').equals(id).reverse().sortBy('updatedAt') : []), [id]);
-  const [form, setForm] = useState<FormState | null>(id ? null : { name: '', phone: '', email: '', address: '', notes: '' });
+  const [form, setForm] = useState<FormState | null>(id ? null : { name: '', phone: '', email: '', address: '', notes: '', nip: '' });
   const [errors, setErrors] = useState<Errors<string>>({});
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
   useEffect(() => {
     if (id && existing && form === null) {
-      setForm({ name: existing.name, phone: existing.phone, email: existing.email, address: existing.address, notes: existing.notes });
+      setForm({ name: existing.name, phone: existing.phone, email: existing.email, address: existing.address, notes: existing.notes, nip: existing.nip ?? '' });
     }
   }, [id, existing, form]);
 
@@ -57,7 +58,7 @@ export function ClientForm({ id }: { id?: string }) {
     setSaving(true);
     try {
       await saveClient(
-        { name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), address: form.address.trim(), notes: form.notes.trim() },
+        { name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), address: form.address.trim(), notes: form.notes.trim(), nip: form.nip.trim() },
         id,
       );
       toast.show(id ? 'Zapisano klienta.' : 'Dodano klienta.');
@@ -99,6 +100,7 @@ export function ClientForm({ id }: { id?: string }) {
           <TextField label="Telefon" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} error={errors.phone} autoComplete="tel" />
           <TextField label="E-mail" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} error={errors.email} autoComplete="email" />
           <TextField label="Adres" value={form.address} onChange={(e) => set('address', e.target.value)} autoComplete="street-address" />
+          <TextField label="NIP (dla firm – na fakturze)" inputMode="numeric" value={form.nip} onChange={(e) => set('nip', e.target.value)} />
           <TextArea label="Notatki" value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="np. kod do domofonu, pies na posesji…" />
           <button type="submit" className="btn-primary w-full text-lg" disabled={saving}>
             {saving ? 'Zapisywanie…' : id ? 'Zapisz' : 'Dodaj klienta'}

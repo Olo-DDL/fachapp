@@ -19,8 +19,12 @@ import { humanError } from '../lib/errors';
 import { TimerPanel } from './TimerPanel';
 import { ExpensesPanel } from './ExpensesPanel';
 import { PhotosPanel } from './PhotosPanel';
+import { DocsPanel } from './DocsPanel';
+import { VoicePanel } from './VoicePanel';
+import { googleCalendarLink, jobToIcs } from '../lib/calendar';
+import { safeFilename, shareOrDownload } from '../lib/share';
 
-type Tab = 'czas' | 'koszty' | 'zdjecia';
+type Tab = 'czas' | 'koszty' | 'zdjecia' | 'dokumenty' | 'notatki';
 let lastTab: Tab = 'czas';
 
 export function JobDetail({ id }: { id: string }) {
@@ -33,14 +37,17 @@ export function JobDetail({ id }: { id: string }) {
   const data = useLiveQuery(async () => {
     const job = await db.jobs.get(id);
     if (!job) return null;
-    const [client, entries, expenses, photos, settings] = await Promise.all([
+    const [client, entries, expenses, photos, settings, docs, protocols, voiceNotes] = await Promise.all([
       job.clientId ? db.clients.get(job.clientId) : Promise.resolve(undefined),
       db.timeEntries.where('jobId').equals(id).toArray(),
       db.expenses.where('jobId').equals(id).toArray(),
       db.photos.where('jobId').equals(id).toArray(),
       getSettings(),
+      db.docs.where('jobId').equals(id).toArray(),
+      db.protocols.where('jobId').equals(id).toArray(),
+      db.voiceNotes.where('jobId').equals(id).toArray(),
     ]);
-    return { job, client, entries, expenses, photos, settings };
+    return { job, client, entries, expenses, photos, settings, docs, protocols, voiceNotes };
   }, [id]);
 
   const now = useNow(!!data && !!runningEntry(data.entries), 30_000);
@@ -48,7 +55,7 @@ export function JobDetail({ id }: { id: string }) {
   if (data === undefined) return <Loading />;
   if (data === null) return <NotFound what="Zlecenie" back="/zlecenia" />;
 
-  const { job, client, entries, expenses, photos, settings } = data;
+  const { job, client, entries, expenses, photos, settings, docs, protocols, voiceNotes } = data;
   const worked = totalDuration(entries, now);
   const costs = sum(expenses.map((e) => e.amount));
   const revenue = jobRevenue(job, worked, settings.hourlyRate);
@@ -80,7 +87,20 @@ export function JobDetail({ id }: { id: string }) {
     { id: 'czas', label: `Czas` },
     { id: 'koszty', label: `Koszty (${expenses.length})` },
     { id: 'zdjecia', label: `Zdjęcia (${photos.length})` },
+    { id: 'dokumenty', label: `Dokumenty (${docs.length + protocols.length})` },
+    { id: 'notatki', label: `Notatki (${voiceNotes.length})` },
   ];
+
+  const gcal = googleCalendarLink({ ...job, address: job.address || client?.address || '' });
+  async function shareIcs() {
+    const ics = jobToIcs({ ...job, address: job.address || client?.address || '' });
+    if (!ics) return;
+    try {
+      await shareOrDownload(new Blob([ics], { type: 'text/calendar' }), `${safeFilename(job.title)}.ics`, job.title);
+    } catch (e) {
+      toast.error(humanError(e));
+    }
+  }
 
   return (
     <>
@@ -106,6 +126,16 @@ export function JobDetail({ id }: { id: string }) {
             </button>
             {job.scheduledAt && <span className="text-sm text-slate-700">Termin: {formatDateTime(job.scheduledAt)}</span>}
           </div>
+          {gcal && (
+            <div className="mb-2 flex flex-wrap gap-x-4">
+              <a href={gcal} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-1 font-semibold text-brand-700 underline">
+                <Icon name="calendar" className="h-5 w-5" /> Dodaj do Kalendarza Google
+              </a>
+              <button className="inline-flex min-h-12 items-center font-semibold text-brand-700 underline" onClick={shareIcs}>
+                Plik .ics
+              </button>
+            </div>
+          )}
           {client ? (
             <a href={`#/klienci/${client.id}/edycja`} className="text-lg font-semibold underline">
               {client.name}
@@ -157,7 +187,7 @@ export function JobDetail({ id }: { id: string }) {
           </div>
         </dl>
 
-        <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-200 p-1" role="tablist" aria-label="Sekcje zlecenia">
+        <div className="-mx-3 mb-3 flex gap-1 overflow-x-auto bg-slate-200 p-1 sm:mx-0 sm:rounded-xl" role="tablist" aria-label="Sekcje zlecenia">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -165,7 +195,7 @@ export function JobDetail({ id }: { id: string }) {
               id={`tab-${t.id}`}
               aria-selected={tab === t.id}
               aria-controls={`panel-${t.id}`}
-              className={`min-h-12 rounded-lg text-sm font-bold ${tab === t.id ? 'bg-white text-brand-700 shadow' : 'text-slate-800'}`}
+              className={`min-h-12 shrink-0 rounded-lg px-3 text-sm font-bold whitespace-nowrap ${tab === t.id ? 'bg-white text-brand-700 shadow' : 'text-slate-800'}`}
               onClick={() => setTab(t.id)}
             >
               {t.label}
@@ -177,6 +207,8 @@ export function JobDetail({ id }: { id: string }) {
           {tab === 'czas' && <TimerPanel job={job} entries={entries} />}
           {tab === 'koszty' && <ExpensesPanel jobId={job.id} expenses={expenses} />}
           {tab === 'zdjecia' && <PhotosPanel jobId={job.id} photos={photos} />}
+          {tab === 'dokumenty' && <DocsPanel jobId={job.id} docs={docs} protocols={protocols} settings={settings} />}
+          {tab === 'notatki' && <VoicePanel jobId={job.id} notes={voiceNotes} />}
         </div>
       </Page>
 
@@ -194,7 +226,7 @@ export function JobDetail({ id }: { id: string }) {
         title="Usunąć zlecenie?"
         message={
           <>
-            Zostaną usunięte także: czas pracy ({entries.length}), koszty ({expenses.length}) i zdjęcia ({photos.length}). Przez chwilę możesz to cofnąć.
+            Zostaną usunięte także: czas pracy ({entries.length}), koszty ({expenses.length}), zdjęcia ({photos.length}), wyceny, protokoły i notatki głosowe. Przez chwilę możesz to cofnąć.
           </>
         }
         confirmLabel="Usuń"

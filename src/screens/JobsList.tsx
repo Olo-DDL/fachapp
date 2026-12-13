@@ -11,6 +11,7 @@ import { BottomNav, EmptyState, Fab, Header, Loading, Page } from '../components
 import { StatusChip, StatusSheet } from '../components/Status';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toast';
+import { RemindersBanner } from '../components/RemindersBanner';
 import { nextStatus } from '../lib/status';
 import { formatDate, formatPLN } from '../lib/format';
 import { humanError } from '../lib/errors';
@@ -101,6 +102,7 @@ export function JobsList({ path }: { path: string }) {
     <>
       <Header title="Zlecenia" />
       <Page>
+        <RemindersBanner />
         <div className="relative mb-3">
           <label htmlFor="job-search" className="sr-only">
             Szukaj zleceń
