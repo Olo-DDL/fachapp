@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+/* Kolory dobrane pod kontrast WCAG AA (min. 4.5:1 dla tekstu). */
+@theme {
+  --color-brand-50: #fff7ed;
+  --color-brand-100: #ffedd5;
+  --color-brand-600: #c2410c;
+  --color-brand-700: #9a3412;
+  --color-brand-800: #7c2d12;
+}
+
+html {
+  font-size: 18px; /* większa czcionka bazowa – czytelność w terenie */
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  @apply bg-slate-100 text-slate-900 antialiased;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overscroll-behavior-y: contain;
+}
+
+/* Wyraźny fokus dla klawiatury i czytników ekranu. */
+:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* Klasy własne (Tailwind v4: @utility pozwala używać ich z wariantami i w @apply). */
+@utility btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 font-semibold transition-colors select-none disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-brand-700 text-white active:bg-brand-800;
+}
+@utility btn-secondary {
+  @apply btn border-2 border-slate-300 bg-white text-slate-900 active:bg-slate-100;
+}
+@utility btn-danger {
+  @apply btn bg-red-700 text-white active:bg-red-800;
+}
+@utility btn-ghost {
+  @apply btn text-slate-800 active:bg-slate-200;
+}
+@utility input {
+  @apply min-h-12 w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 focus:border-brand-700 focus:outline-none;
+}
+@utility input-error {
+  @apply border-red-700;
+}
+@utility card {
+  @apply rounded-2xl bg-white p-4 shadow-sm;
+}
+@utility label {
+  @apply mb-1 block text-sm font-semibold text-slate-800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
